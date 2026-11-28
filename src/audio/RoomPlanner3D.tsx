@@ -6,6 +6,7 @@ import ChurchSceneWebGL from "./ChurchSceneWebGL";
 import type { MeasurementPosition } from "./measurementPositions";
 import type { AcousticMeasurement } from "../domain/acoustics";
 import { buildMeasuredSplOverlay } from "../domain/spl3dOverlay";
+import { buildMeasurementCoverage } from "../domain/measurementCoverage";
 type SpeakerUnit={id:number;name:string;model:string;zone:string;x:number;y:number;z:number;azimuth:number;coverage:number;verticalCoverage:number;sensitivity:number|null;powerW:number|null;impedance:number};
 type SceneObject={id:number;kind:"altar"|"pulpit"|"column"|"pew"|"chair"|"stage";name:string;x:number;y:number;w:number;d:number;h:number;rotation:number};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
@@ -32,6 +33,7 @@ export default function RoomPlanner3D(){
  const [sceneObjects,setSceneObjects]=usePersistentState<SceneObject[]>("church-audio-room-scene-objects",[{id:101,kind:"altar",name:"Bàn thờ",x:23,y:6.2,w:2.8,d:1.5,h:1.05,rotation:0},{id:102,kind:"pulpit",name:"Tòa giảng",x:20.5,y:10,w:1.1,d:1.1,h:1.25,rotation:0},{id:103,kind:"stage",name:"Sân khấu / cung thánh",x:22,y:8,w:6,d:5,h:.35,rotation:0},...[4,8,12].flatMap((x)=>[3,8,13].map((y)=>({id:200+x*10+y,kind:"column" as const,name:"Cột",x,y,w:.55,d:.55,h:height,rotation:0}))),...[0,1,2,3,4].flatMap((row)=>[3,5,7,9,11,13].map((y,col)=>({id:500+row*20+col,kind:"pew" as const,name:"Hàng ghế "+(row+1),x:7+row*2.2,y,w:1.65,d:.42,h:.48,rotation:0}))) ]),[selectedObject,setSelectedObject]=usePersistentState("church-audio-room-selected-object",101);
  const overlayZones=Array.from(new Map(measurementPositions.map(position=>[position.zoneId,{id:position.zoneId,name:position.zoneId,targetSplDb:targetSpl,speakerIds:[]}])).values());
  const measuredSplPoints=buildMeasuredSplOverlay(measurementPositions,acousticMeasurements,overlayZones).filter(point=>point.xM>=0&&point.xM<=length&&point.yM>=0&&point.yM<=width&&point.zM>=0&&point.zM<=height);
+ const measurementCoverage=buildMeasurementCoverage(measurementPositions,acousticMeasurements,{lengthM:length,widthM:width},{columns:9,rows:7});
  const addMeasuredSplPoint=()=>{
   const position=measurementPositions.find(item=>item.id===splPositionId);
   const value=Number(splValue);
@@ -125,6 +127,24 @@ export default function RoomPlanner3D(){
   <div className="room-legend"><span>● Xanh: trong ±6 dB mục tiêu</span><span>● Đỏ: thấp hơn mục tiêu</span><span>● Vàng: cao hơn mục tiêu</span><span>● Xanh lam: chưa đặt mục tiêu</span></div>
   <p className="warning">Chỉ nhập giá trị từ phép đo thực. Không chuyển dBFS thành dB SPL bằng cách đoán offset. Không trộn các phiên đo, weighting hoặc hồ sơ hiệu chuẩn khác nhau. Màu điểm chỉ là so sánh mục tiêu, không phải chứng nhận độ phủ.</p>
  </div>
-\n <div className="room-reference"><div className="heading"><Ruler/><h2>Tính delay theo điểm nghe tham chiếu</h2></div><div className="room-dimensions"><label>ĐIỂM NGHE X (m)<input type="number" min="0" max={length} value={refX} onChange={e=>setRefX(clamp(+e.target.value,0,length))}/></label><label>ĐIỂM NGHE Y (m)<input type="number" min="0" max={width} value={refY} onChange={e=>setRefY(clamp(+e.target.value,0,width))}/></label></div><div className="table-wrap"><table><thead><tr><th>Loa / vùng</th><th>Khoảng cách</th><th>Delay sơ bộ</th><th>SPL trường tự do ước tính</th></tr></thead><tbody>{speakers.map((s,i)=><tr key={s.id}><td>{s.name} · {s.zone}</td><td>{distances[i].toFixed(2)} m</td><td><b>{((maxDistance-distances[i])/343*1000).toFixed(2)} ms</b></td><td>{soundEstimates[i].spl===null?"Nhập thông số":soundEstimates[i].inCoverage?soundEstimates[i].spl.toFixed(1)+" dB SPL":"Ngoài góc phủ"}</td></tr>)}</tbody></table></div><p className="warning">Delay sử dụng khoảng cách 3D tới cao độ tai nghe giả định 1,2 m. SPL là ước tính trường tự do lý tưởng từ độ nhạy 1W/1m và công suất nhập; chưa xét đáp tuyến theo góc, nén công suất, phản xạ, hấp thụ, che khuất hoặc ghép loa. Phải xác minh bằng đo thực địa.</p></div>
+\n <div className="room-reference">
+  <div className="heading"><Ruler/><h2>V0.34 · Độ phủ điểm đo trong phòng</h2><span>{measurementCoverage.measuredCells}/{measurementCoverage.totalCells} Ô</span></div>
+  <p className="muted">Lưới 9 × 7 phân loại từng ô theo dữ liệu không gian. Chỉ ô có ít nhất một vị trí gắn với phép đo SPL hợp lệ và có khai báo cơ sở hiệu chuẩn mới được tính là đã đo. Đây là độ phủ điểm đo, không phải bản đồ SPL liên tục.</p>
+  <div className="heatmap-stats">
+   <span>Đã đo <b>{measurementCoverage.measuredCells} ô ({measurementCoverage.coveragePercent.toFixed(1)}%)</b></span>
+   <span>Có vị trí, chưa đo <b>{measurementCoverage.registeredCells-measurementCoverage.measuredCells} ô</b></span>
+   <span>Chưa đăng ký <b>{measurementCoverage.totalCells-measurementCoverage.registeredCells} ô</b></span>
+  </div>
+  <div className="spl-grid" style={{gridTemplateColumns:"repeat("+measurementCoverage.columns+",minmax(0,1fr))"}}>
+   {measurementCoverage.cells.map(cell=><div key={cell.id} className="spl-cell" style={{background:cell.status==="measured"?"#286b58":cell.status==="registered-unmeasured"?"#8c7137":"#34414a"}} title={"Hàng "+(cell.row+1)+" · Cột "+(cell.column+1)+" · "+(cell.status==="measured"?"Có phép đo hợp lệ":cell.status==="registered-unmeasured"?"Có vị trí nhưng chưa đo":"Chưa đăng ký vị trí")}>
+    <b>{cell.status==="measured"?"✓":cell.status==="registered-unmeasured"?"○":"—"}</b>
+    <small>{cell.measuredPositionCount}/{cell.registeredPositionCount}</small>
+   </div>)}
+  </div>
+  <div className="heatmap-legend"><span><i style={{background:"#286b58"}}/> Đã đo SPL hợp lệ</span><span><i style={{background:"#8c7137"}}/> Đã đăng ký, chưa đo</span><span><i style={{background:"#34414a"}}/> Chưa đăng ký vị trí</span></div>
+  <p className="muted">Vị trí hợp lệ trong phòng: {measurementCoverage.registeredPositions} · Vị trí có phép đo hợp lệ: {measurementCoverage.measuredPositions} · Vị trí ngoài biên bị loại: {measurementCoverage.outsideRoomPositions}. Nhiều lần đọc tại cùng một vị trí không làm tăng độ phủ ô. Chỉ số này không đánh giá chất lượng hiệu chuẩn, thời lượng đo hoặc độ đồng đều SPL.</p>
+ </div>
+
+ <div className="room-reference"><div className="heading"><Ruler/><h2>Tính delay theo điểm nghe tham chiếu</h2></div><div className="room-dimensions"><label>ĐIỂM NGHE X (m)<input type="number" min="0" max={length} value={refX} onChange={e=>setRefX(clamp(+e.target.value,0,length))}/></label><label>ĐIỂM NGHE Y (m)<input type="number" min="0" max={width} value={refY} onChange={e=>setRefY(clamp(+e.target.value,0,width))}/></label></div><div className="table-wrap"><table><thead><tr><th>Loa / vùng</th><th>Khoảng cách</th><th>Delay sơ bộ</th><th>SPL trường tự do ước tính</th></tr></thead><tbody>{speakers.map((s,i)=><tr key={s.id}><td>{s.name} · {s.zone}</td><td>{distances[i].toFixed(2)} m</td><td><b>{((maxDistance-distances[i])/343*1000).toFixed(2)} ms</b></td><td>{soundEstimates[i].spl===null?"Nhập thông số":soundEstimates[i].inCoverage?soundEstimates[i].spl.toFixed(1)+" dB SPL":"Ngoài góc phủ"}</td></tr>)}</tbody></table></div><p className="warning">Delay sử dụng khoảng cách 3D tới cao độ tai nghe giả định 1,2 m. SPL là ước tính trường tự do lý tưởng từ độ nhạy 1W/1m và công suất nhập; chưa xét đáp tuyến theo góc, nén công suất, phản xạ, hấp thụ, che khuất hoặc ghép loa. Phải xác minh bằng đo thực địa.</p></div>
  </section>;
 }
