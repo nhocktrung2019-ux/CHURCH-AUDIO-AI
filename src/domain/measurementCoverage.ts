@@ -53,17 +53,19 @@ export function buildMeasurementCoverage(
   }
 
   const measuredPositionIds = new Set(
-    measurements
-      .filter((record) =>
+    measurements.flatMap((record) => {
+      const calibration = record.provenance?.calibration;
+      const positionId = record.provenance?.measurementPositionId;
+      const eligible =
         record.kind === "calibrated-spl" &&
         record.unit === "dB_SPL" &&
         record.quality === "valid" &&
         Number.isFinite(record.value) &&
-        Boolean(record.provenance?.calibration?.calibrationMethod) &&
-        record.provenance.calibration.calibrationMethod !== "none" &&
-        Boolean(record.provenance?.measurementPositionId),
-      )
-      .map((record) => record.provenance.measurementPositionId as string),
+        Boolean(calibration?.calibrationMethod) &&
+        calibration?.calibrationMethod !== "none" &&
+        Boolean(positionId);
+      return eligible && positionId ? [positionId] : [];
+    }),
   );
 
   const registeredByCell = new Map<string, Set<string>>();
