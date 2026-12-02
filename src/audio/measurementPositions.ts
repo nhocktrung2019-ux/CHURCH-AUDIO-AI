@@ -1,6 +1,7 @@
 export type RoomDimensions = { lengthM: number; widthM: number; heightM: number };
 export type MeasurementPosition = {
   id: string; roomId: string; zoneId: string; label: string;
+  rowId?: string; rowLabel?: string;
   xM: number; yM: number; zM: number; createdAt: string; note?: string;
 };
 export type PositionValidation = { valid: boolean; errors: string[] };
