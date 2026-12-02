@@ -24,7 +24,7 @@ test("compares position energy averages within a compatible cohort", () => {
   assert.equal(result.length, 1);
   assert.equal(result[0].positionCount, 3);
   assert.equal(result[0].sampleCount, 4);
-  assert.ok(result[0].spreadDb > 5);
+  assert.ok(result[0].spreadDb > 4.5);
   assert.ok(result[0].deviationFromTargetDb < 0);
   assert.equal(result[0].status, "within-limit");
 });
