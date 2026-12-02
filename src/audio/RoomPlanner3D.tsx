@@ -8,6 +8,7 @@ import type { AcousticMeasurement } from "../domain/acoustics";
 import { buildMeasuredSplOverlay } from "../domain/spl3dOverlay";
 import { buildMeasurementCoverage } from "../domain/measurementCoverage";
 import { analyzeSpatialSplComparisons } from "../domain/spatialSplComparison";
+import { buildSplMeasurementCsv, summarizeSplMeasurementReport } from "../domain/splMeasurementReport";
 type SpeakerUnit={id:number;name:string;model:string;zone:string;x:number;y:number;z:number;azimuth:number;coverage:number;verticalCoverage:number;sensitivity:number|null;powerW:number|null;impedance:number};
 type SceneObject={id:number;kind:"altar"|"pulpit"|"column"|"pew"|"chair"|"stage";name:string;x:number;y:number;w:number;d:number;h:number;rotation:number};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
@@ -40,6 +41,16 @@ export default function RoomPlanner3D(){
   ...Array.from(new Map(measurementPositions.filter(position=>position.rowId).map(position=>[position.rowId!,{id:"row:"+position.rowId!,label:position.rowLabel??position.rowId!,kind:"seat-row" as const,positionIds:measurementPositions.filter(item=>item.rowId===position.rowId).map(item=>item.id)}])).values()),
  ];
  const spatialComparisons=analyzeSpatialSplComparisons(comparisonGroups,acousticMeasurements,{minimumPositions:2,maximumSpreadDb:6,targetSplDb:targetSpl});
+ const splReportSummary=summarizeSplMeasurementReport(acousticMeasurements);
+ const exportSplCsv=()=>{
+  const csv=buildSplMeasurementCsv(acousticMeasurements);
+  const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download="church-audio-spl-measurements-"+new Date().toISOString().slice(0,10)+".csv";
+  document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+ };
  const addMeasuredSplPoint=()=>{
   const position=measurementPositions.find(item=>item.id===splPositionId);
   const value=Number(splValue);
@@ -156,6 +167,20 @@ export default function RoomPlanner3D(){
   <p className="muted">So sánh năng lượng trung bình giữa các vị trí đo thực. Các lần đo được tách riêng theo session, weighting và hồ sơ hiệu chuẩn; mỗi vị trí chỉ đóng góp một mức trung bình năng lượng để tránh tăng giả số điểm do đo lặp. Hàng ghế chỉ được tổng hợp khi vị trí đo có rowId.</p>
   {spatialComparisons.length===0?<p className="warning">Chưa đủ dữ liệu tương thích để so sánh. Cần ít nhất một vị trí đo hợp lệ; trạng thái đủ dữ liệu yêu cầu tối thiểu 2 vị trí riêng biệt trong cùng nhóm.</p>:<div className="table-wrap"><table><thead><tr><th>Nhóm / phiên</th><th>Weighting</th><th>Điểm</th><th>TB năng lượng</th><th>Min–Max</th><th>Độ lệch mục tiêu</th><th>Đánh giá</th></tr></thead><tbody>{spatialComparisons.map((item,index)=><tr key={item.groupId+":"+item.sessionId+":"+item.weighting+":"+item.calibrationProfileId+":"+index}><td>{item.kind==="zone"?"Vùng: ":"Hàng ghế: "}{item.groupLabel}<small>{item.sessionId} · {item.calibrationProfileId??"Chưa gắn profile"}</small></td><td>{item.weighting}</td><td>{item.positionCount} vị trí / {item.sampleCount} mẫu</td><td>{item.energyAverageDbSpl===null?"—":item.energyAverageDbSpl.toFixed(1)+" dB"}</td><td>{item.minimumDbSpl===null?"—":item.minimumDbSpl.toFixed(1)+"–"+item.maximumDbSpl!.toFixed(1)+" dB"}</td><td>{item.deviationFromTargetDb===null?"—":(item.deviationFromTargetDb>0?"+":"")+item.deviationFromTargetDb.toFixed(1)+" dB"}</td><td>{item.status==="insufficient-data"?"Chưa đủ vị trí":item.status==="within-limit"?"Trong giới hạn cấu hình":"Độ phân tán cao"}</td></tr>)}</tbody></table></div>}
   <p className="muted">Đang dùng ngưỡng cấu hình mặc định: tối thiểu 2 vị trí riêng biệt và spread tối đa 6 dB; đây là ngưỡng phân tích có thể điều chỉnh, không phải tiêu chuẩn bắt buộc. Các cohort khác session / weighting / calibration profile không được gộp. Mẫu không hợp lệ trong các vị trí nhóm được thống kê loại trừ trong mô hình phân tích.</p>
+ </div>
+
+ <div className="room-reference">
+  <div className="heading"><Ruler/><h2>V0.36 · Báo cáo & xuất dữ liệu đo</h2><span>{splReportSummary.totalRecords} RECORDS</span></div>
+  <p className="muted">Xuất toàn bộ bản ghi để kiểm toán: SPL vật lý, dBFS, dữ liệu mô phỏng và bản ghi bị loại vẫn giữ nguyên loại dữ liệu, đơn vị và provenance. Cột eligible_physical_spl đánh dấu những bản ghi đủ điều kiện thống kê SPL vật lý; không chuyển đổi dBFS.</p>
+  <div className="heatmap-stats">
+   <span>Tổng bản ghi <b>{splReportSummary.totalRecords}</b></span>
+   <span>SPL vật lý đủ điều kiện <b>{splReportSummary.eligiblePhysicalSplRecords}</b></span>
+   <span>Loại trừ / ước tính <b>{splReportSummary.excludedOrEstimatedRecords}</b></span>
+   <span>Phiên đo <b>{splReportSummary.distinctSessions}</b></span>
+   <span>Vị trí đo <b>{splReportSummary.distinctPositions}</b></span>
+  </div>
+  <button type="button" className="secondary" disabled={splReportSummary.totalRecords===0} onClick={exportSplCsv}>Xuất CSV · Dữ liệu & nguồn gốc phép đo</button>
+  <p className="muted">CSV gồm ID dự án/vùng, giá trị và đơn vị gốc, chất lượng, trạng thái đủ điều kiện, phiên đo, thời gian, vị trí, weighting, sample rate, channel count, integration time, phương pháp/profile hiệu chuẩn, model micro, mức tham chiếu và ghi chú. Đây là bản xuất dữ liệu, chưa phải báo cáo chứng nhận đo lường.</p>
  </div>
 
  <div className="room-reference"><div className="heading"><Ruler/><h2>Tính delay theo điểm nghe tham chiếu</h2></div><div className="room-dimensions"><label>ĐIỂM NGHE X (m)<input type="number" min="0" max={length} value={refX} onChange={e=>setRefX(clamp(+e.target.value,0,length))}/></label><label>ĐIỂM NGHE Y (m)<input type="number" min="0" max={width} value={refY} onChange={e=>setRefY(clamp(+e.target.value,0,width))}/></label></div><div className="table-wrap"><table><thead><tr><th>Loa / vùng</th><th>Khoảng cách</th><th>Delay sơ bộ</th><th>SPL trường tự do ước tính</th></tr></thead><tbody>{speakers.map((s,i)=><tr key={s.id}><td>{s.name} · {s.zone}</td><td>{distances[i].toFixed(2)} m</td><td><b>{((maxDistance-distances[i])/343*1000).toFixed(2)} ms</b></td><td>{soundEstimates[i].spl===null?"Nhập thông số":soundEstimates[i].inCoverage?soundEstimates[i].spl.toFixed(1)+" dB SPL":"Ngoài góc phủ"}</td></tr>)}</tbody></table></div><p className="warning">Delay sử dụng khoảng cách 3D tới cao độ tai nghe giả định 1,2 m. SPL là ước tính trường tự do lý tưởng từ độ nhạy 1W/1m và công suất nhập; chưa xét đáp tuyến theo góc, nén công suất, phản xạ, hấp thụ, che khuất hoặc ghép loa. Phải xác minh bằng đo thực địa.</p></div>
