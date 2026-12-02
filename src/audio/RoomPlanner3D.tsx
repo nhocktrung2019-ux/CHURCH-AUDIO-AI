@@ -7,6 +7,7 @@ import type { MeasurementPosition } from "./measurementPositions";
 import type { AcousticMeasurement } from "../domain/acoustics";
 import { buildMeasuredSplOverlay } from "../domain/spl3dOverlay";
 import { buildMeasurementCoverage } from "../domain/measurementCoverage";
+import { analyzeSpatialSplComparisons } from "../domain/spatialSplComparison";
 type SpeakerUnit={id:number;name:string;model:string;zone:string;x:number;y:number;z:number;azimuth:number;coverage:number;verticalCoverage:number;sensitivity:number|null;powerW:number|null;impedance:number};
 type SceneObject={id:number;kind:"altar"|"pulpit"|"column"|"pew"|"chair"|"stage";name:string;x:number;y:number;w:number;d:number;h:number;rotation:number};
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
@@ -34,6 +35,11 @@ export default function RoomPlanner3D(){
  const overlayZones=Array.from(new Map(measurementPositions.map(position=>[position.zoneId,{id:position.zoneId,name:position.zoneId,targetSplDb:targetSpl,speakerIds:[]}])).values());
  const measuredSplPoints=buildMeasuredSplOverlay(measurementPositions,acousticMeasurements,overlayZones).filter(point=>point.xM>=0&&point.xM<=length&&point.yM>=0&&point.yM<=width&&point.zM>=0&&point.zM<=height);
  const measurementCoverage=buildMeasurementCoverage(measurementPositions,acousticMeasurements,{lengthM:length,widthM:width},{columns:9,rows:7});
+ const comparisonGroups=[
+  ...Array.from(new Set(measurementPositions.map(position=>position.zoneId))).map(zoneId=>({id:"zone:"+zoneId,label:zoneId,kind:"zone" as const,positionIds:measurementPositions.filter(position=>position.zoneId===zoneId).map(position=>position.id)})),
+  ...Array.from(new Map(measurementPositions.filter(position=>position.rowId).map(position=>[position.rowId!,{id:"row:"+position.rowId!,label:position.rowLabel??position.rowId!,kind:"seat-row" as const,positionIds:measurementPositions.filter(item=>item.rowId===position.rowId).map(item=>item.id)}])).values()),
+ ];
+ const spatialComparisons=analyzeSpatialSplComparisons(comparisonGroups,acousticMeasurements,{minimumPositions:2,maximumSpreadDb:6,targetSplDb:targetSpl});
  const addMeasuredSplPoint=()=>{
   const position=measurementPositions.find(item=>item.id===splPositionId);
   const value=Number(splValue);
@@ -143,6 +149,13 @@ export default function RoomPlanner3D(){
   </div>
   <div className="heatmap-legend"><span><i style={{background:"#286b58"}}/> Đã đo SPL hợp lệ</span><span><i style={{background:"#8c7137"}}/> Đã đăng ký, chưa đo</span><span><i style={{background:"#34414a"}}/> Chưa đăng ký vị trí</span></div>
   <p className="muted">Vị trí hợp lệ trong phòng: {measurementCoverage.registeredPositions} · Vị trí có phép đo hợp lệ: {measurementCoverage.measuredPositions} · Vị trí ngoài biên bị loại: {measurementCoverage.outsideRoomPositions}. Nhiều lần đọc tại cùng một vị trí không làm tăng độ phủ ô. Chỉ số này không đánh giá chất lượng hiệu chuẩn, thời lượng đo hoặc độ đồng đều SPL.</p>
+ </div>
+
+ <div className="room-reference">
+  <div className="heading"><Ruler/><h2>V0.35 · So sánh SPL theo vùng / hàng ghế</h2><span>{spatialComparisons.length} COHORTS</span></div>
+  <p className="muted">So sánh năng lượng trung bình giữa các vị trí đo thực. Các lần đo được tách riêng theo session, weighting và hồ sơ hiệu chuẩn; mỗi vị trí chỉ đóng góp một mức trung bình năng lượng để tránh tăng giả số điểm do đo lặp. Hàng ghế chỉ được tổng hợp khi vị trí đo có rowId.</p>
+  {spatialComparisons.length===0?<p className="warning">Chưa đủ dữ liệu tương thích để so sánh. Cần ít nhất một vị trí đo hợp lệ; trạng thái đủ dữ liệu yêu cầu tối thiểu 2 vị trí riêng biệt trong cùng nhóm.</p>:<div className="table-wrap"><table><thead><tr><th>Nhóm / phiên</th><th>Weighting</th><th>Điểm</th><th>TB năng lượng</th><th>Min–Max</th><th>Độ lệch mục tiêu</th><th>Đánh giá</th></tr></thead><tbody>{spatialComparisons.map((item,index)=><tr key={item.groupId+":"+item.sessionId+":"+item.weighting+":"+item.calibrationProfileId+":"+index}><td>{item.kind==="zone"?"Vùng: ":"Hàng ghế: "}{item.groupLabel}<small>{item.sessionId} · {item.calibrationProfileId??"Chưa gắn profile"}</small></td><td>{item.weighting}</td><td>{item.positionCount} vị trí / {item.sampleCount} mẫu</td><td>{item.energyAverageDbSpl===null?"—":item.energyAverageDbSpl.toFixed(1)+" dB"}</td><td>{item.minimumDbSpl===null?"—":item.minimumDbSpl.toFixed(1)+"–"+item.maximumDbSpl!.toFixed(1)+" dB"}</td><td>{item.deviationFromTargetDb===null?"—":(item.deviationFromTargetDb>0?"+":"")+item.deviationFromTargetDb.toFixed(1)+" dB"}</td><td>{item.status==="insufficient-data"?"Chưa đủ vị trí":item.status==="within-limit"?"Trong giới hạn cấu hình":"Độ phân tán cao"}</td></tr>)}</tbody></table></div>}
+  <p className="muted">Đang dùng ngưỡng cấu hình mặc định: tối thiểu 2 vị trí riêng biệt và spread tối đa 6 dB; đây là ngưỡng phân tích có thể điều chỉnh, không phải tiêu chuẩn bắt buộc. Các cohort khác session / weighting / calibration profile không được gộp. Mẫu không hợp lệ trong các vị trí nhóm được thống kê loại trừ trong mô hình phân tích.</p>
  </div>
 
  <div className="room-reference"><div className="heading"><Ruler/><h2>Tính delay theo điểm nghe tham chiếu</h2></div><div className="room-dimensions"><label>ĐIỂM NGHE X (m)<input type="number" min="0" max={length} value={refX} onChange={e=>setRefX(clamp(+e.target.value,0,length))}/></label><label>ĐIỂM NGHE Y (m)<input type="number" min="0" max={width} value={refY} onChange={e=>setRefY(clamp(+e.target.value,0,width))}/></label></div><div className="table-wrap"><table><thead><tr><th>Loa / vùng</th><th>Khoảng cách</th><th>Delay sơ bộ</th><th>SPL trường tự do ước tính</th></tr></thead><tbody>{speakers.map((s,i)=><tr key={s.id}><td>{s.name} · {s.zone}</td><td>{distances[i].toFixed(2)} m</td><td><b>{((maxDistance-distances[i])/343*1000).toFixed(2)} ms</b></td><td>{soundEstimates[i].spl===null?"Nhập thông số":soundEstimates[i].inCoverage?soundEstimates[i].spl.toFixed(1)+" dB SPL":"Ngoài góc phủ"}</td></tr>)}</tbody></table></div><p className="warning">Delay sử dụng khoảng cách 3D tới cao độ tai nghe giả định 1,2 m. SPL là ước tính trường tự do lý tưởng từ độ nhạy 1W/1m và công suất nhập; chưa xét đáp tuyến theo góc, nén công suất, phản xạ, hấp thụ, che khuất hoặc ghép loa. Phải xác minh bằng đo thực địa.</p></div>
