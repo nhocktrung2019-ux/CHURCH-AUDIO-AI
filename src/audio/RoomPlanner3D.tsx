@@ -44,7 +44,7 @@ export default function RoomPlanner3D(){
  const splReportSummary=summarizeSplMeasurementReport(acousticMeasurements);
  const exportSplCsv=()=>{
   const csv=buildSplMeasurementCsv(acousticMeasurements);
-  const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});
+  const blob=new Blob([String.fromCharCode(0xFEFF),csv],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob);
   const link=document.createElement("a");
   link.href=url;
