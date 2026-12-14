@@ -26,7 +26,9 @@ test("aligns weighted-mean arrivals with non-negative advisory offsets", () => {
   assert.ok(result.speakers.every((speaker) => speaker.advisoryDelayMs >= 0));
   assert.equal(Math.max(...result.speakers.map((speaker) => speaker.weightedMeanArrivalMs)),
     result.targetMeanArrivalMs);
-  assert.ok(result.speakers.find((speaker) => speaker.speakerId === "fill")!.advisoryDelayMs > 0);
+  const fill = result.speakers.find((speaker) => speaker.speakerId === "fill");
+  assert.ok(fill);
+  if (fill) assert.ok(fill.advisoryDelayMs > 0);
 });
 
 test("reports residual spatial arrival spread instead of claiming perfect alignment", () => {
