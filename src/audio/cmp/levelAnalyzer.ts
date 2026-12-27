@@ -1,6 +1,7 @@
 import type { CmpCalibrationRecord, CmpLevelResult, CmpWeighting } from "./types";
 import { convertRmsDbfsToSpl } from "./calibration";
 
+/** Current analyzer measures unweighted Z data. A/C weighting must be applied by a validated filter before adding support. */
 export function analyzePcmLevel(
   samples: Float32Array,
   calibration: CmpCalibrationRecord | null,
@@ -10,6 +11,7 @@ export function analyzePcmLevel(
   if (!(samples instanceof Float32Array) || samples.length === 0 || !Number.isFinite(sampleRateHz) || sampleRateHz <= 0) {
     throw new Error("Không có mẫu PCM hợp lệ để phân tích mức.");
   }
+  if (weighting !== "Z") throw new Error("Bộ phân tích hiện chỉ hỗ trợ Z-weighting; không được gắn nhãn A/C khi chưa lọc trọng số.");
   let sumSquares = 0;
   let peak = 0;
   for (const sample of samples) {
