@@ -140,7 +140,10 @@ export async function capturePcm24(
           copy[i] = value;
         }
         chunks.push({ frameOffset: message.frameOffset ?? Math.max(0, frameCount - data.length), data: copy });
-      } else if (message.type === "stopped") resolveCapture?.();
+      } else if (message.type === "stopped") {
+        frameCount = Math.max(frameCount, message.frames ?? 0);
+        resolveCapture?.();
+      }
     };
     source.connect(node);
     await new Promise(resolve => window.setTimeout(resolve, durationSeconds * 1000));
