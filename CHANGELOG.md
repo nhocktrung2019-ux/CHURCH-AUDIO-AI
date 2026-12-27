@@ -1,3 +1,12 @@
+## UI polish v1.11 — mobile-first workspace
+
+- Refine Android/mobile spacing, safe-area padding, sticky status header and horizontally scrollable workspace navigation.
+- Improve touch target sizing, focus visibility, numeric readability and responsive layouts for measurement cards, forms, tables and SPL zone controls.
+- Keep desktop workspace navigation responsive and preserve existing measurement modules and 3D room scene.
+- CSS-only additive layer: no measurement calculations, saved project data, calibration state or DSP behavior changed.
+
+**Validation status:** source changes committed to an isolated draft branch. CI build and Android packaging are pending; visual verification on a physical Android phone is still required.
+
 # Changelog
 
 ## Unified architecture v1.01 — integration baseline
