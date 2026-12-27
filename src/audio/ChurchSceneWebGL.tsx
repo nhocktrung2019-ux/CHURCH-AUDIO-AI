@@ -7,6 +7,12 @@ export type WebGLSpeaker = {
   azimuth: number; coverage: number;
 };
 export type WebGLMeasurementPosition = { id: string; label: string; zoneId: string; xM: number; yM: number; zM: number };
+export type WebGLDelayVector = {
+  id: string;
+  start: { xM: number; yM: number; zM: number };
+  end: { xM: number; yM: number; zM: number };
+  delayMs: number;
+};
 export type WebGLSplPoint = {
   id: string; label: string; xM: number; yM: number; zM: number;
   splDb: number; targetSplDb: number | null; sampleCount: number;
@@ -17,7 +23,7 @@ export type WebGLObject = {
 };
 type Props = {
   length: number; width: number; height: number;
-  speakers: WebGLSpeaker[]; objects: WebGLObject[]; measurementPositions: WebGLMeasurementPosition[]; splPoints: WebGLSplPoint[];
+  speakers: WebGLSpeaker[]; objects: WebGLObject[]; measurementPositions: WebGLMeasurementPosition[]; splPoints: WebGLSplPoint[]; delayVectors: WebGLDelayVector[];
   selectedSpeaker: number; selectedObject: number;
   onSelectSpeaker: (id: number) => void; onSelectObject: (id: number) => void;
   onMoveSpeaker: (id: number, x: number, y: number) => void;
@@ -47,7 +53,7 @@ function addBox(
 
 function disposeObject(root: THREE.Object3D): void {
   root.traverse((node) => {
-    if (node instanceof THREE.Mesh) {
+    if (node instanceof THREE.Mesh || node instanceof THREE.Line) {
       node.geometry.dispose();
       const material = node.material;
       if (Array.isArray(material)) material.forEach((item) => item.dispose());
@@ -651,6 +657,38 @@ export default function ChurchSceneWebGL(props: Props) {
       group.position.set(point.xM, point.zM + 0.08, point.yM);
     });
 
+    props.delayVectors.forEach((vector) => {
+      const key = "d:" + vector.id;
+      liveKeys.add(key);
+      let group = state.groups.get(key);
+      const signature = vector.delayMs.toFixed(3);
+      if (group && group.userData.signature !== signature) {
+        state.scene.remove(group);
+        disposeObject(group);
+        state.groups.delete(key);
+        group = undefined;
+      }
+      if (!group) {
+        group = new THREE.Group();
+        group.userData.signature = signature;
+        const points = [
+          new THREE.Vector3(vector.start.xM, vector.start.zM, vector.start.yM),
+          new THREE.Vector3(vector.end.xM, vector.end.zM, vector.end.yM),
+        ];
+        const geometry = new THREE.BufferGeometry().setFromPoints(points);
+        const material = new THREE.LineBasicMaterial({
+          color: vector.delayMs > 0.05 ? 0xffb454 : 0x58d6ed,
+          transparent: true,
+          opacity: 0.72,
+        });
+        const ray = new THREE.Line(geometry, material);
+        ray.userData.noDrag = true;
+        group.add(ray);
+        state.scene.add(group);
+        state.groups.set(key, group);
+      }
+    });
+
     for (const [key, group] of state.groups) {
       if (!liveKeys.has(key)) {
         state.scene.remove(group);
@@ -658,7 +696,7 @@ export default function ChurchSceneWebGL(props: Props) {
         state.groups.delete(key);
       }
     }
-  }, [props.speakers, props.objects, props.measurementPositions, props.splPoints, props.selectedSpeaker, props.selectedObject]);
+  }, [props.speakers, props.objects, props.measurementPositions, props.splPoints, props.delayVectors, props.selectedSpeaker, props.selectedObject]);
 
   return (
     <div
