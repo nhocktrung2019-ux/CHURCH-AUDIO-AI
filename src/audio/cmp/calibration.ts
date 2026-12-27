@@ -9,7 +9,12 @@ export function createCalibrationRecord(input: Omit<CmpCalibrationRecord, "schem
   if (![input.nominalLevelDbSPL, input.calibrationFrequencyHz, input.measuredRmsDbfs].every(Number.isFinite)) {
     throw new Error("Thông số hiệu chuẩn phải là số hữu hạn.");
   }
-  if (input.calibrationFrequencyHz <= 0 || input.nominalLevelDbSPL <= 0) throw new Error("Mức và tần số hiệu chuẩn không hợp lệ.");
+  if (input.calibrationFrequencyHz <= 0 || input.nominalLevelDbSPL <= 0 || input.measuredRmsDbfs > 0) {
+    throw new Error("Mức SPL, tần số hoặc mức RMS dBFS hiệu chuẩn không hợp lệ.");
+  }
+  if (input.certificateDueAt && !Number.isFinite(Date.parse(input.certificateDueAt))) {
+    throw new Error("Ngày hết hạn chứng chỉ hiệu chuẩn không hợp lệ.");
+  }
   const status = input.certificateDueAt && Date.parse(input.certificateDueAt) < Date.now() ? "EXPIRED" : "VALID";
   return { ...input, schemaVersion: 1, rmsOffsetDb: input.nominalLevelDbSPL - input.measuredRmsDbfs, status };
 }
@@ -42,7 +47,7 @@ export function convertRmsDbfsToSpl(
   const canConvert = Boolean(validRecord) && Number.isFinite(dbfsRms) && weighting === "Z";
   return {
     dbfsPeak: null,
-    dbfsRms,
+    dbfsRms: Number.isFinite(dbfsRms) ? dbfsRms : null,
     splRmsDb: canConvert ? dbfsRms + validRecord!.rmsOffsetDb : null,
     weighting,
     integrationSeconds,
