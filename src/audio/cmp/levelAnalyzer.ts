@@ -1,5 +1,5 @@
 import type { CmpCalibrationRecord, CmpLevelResult, CmpWeighting } from "./types";
-import { convertRmsDbfsToSpl } from "./calibration";
+import { convertRmsDbfsToSpl } from "./calibration.ts";
 
 /** Current analyzer measures unweighted Z data. A/C weighting must be applied by a validated filter before adding support. */
 export function analyzePcmLevel(
