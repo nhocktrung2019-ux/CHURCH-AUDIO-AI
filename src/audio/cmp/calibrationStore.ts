@@ -18,10 +18,12 @@ function isCalibrationRecord(value: unknown): value is CmpCalibrationRecord {
     typeof item.createdAt === "string" && Number.isFinite(Date.parse(item.createdAt)) &&
     typeof item.microphoneId === "string" && item.microphoneId.trim().length > 0 &&
     typeof item.inputDeviceId === "string" && item.inputDeviceId.trim().length > 0 &&
-    Number.isFinite(item.nominalLevelDbSPL) &&
+    Number.isFinite(item.nominalLevelDbSPL) && (item.nominalLevelDbSPL ?? 0) > 0 &&
     Number.isFinite(item.calibrationFrequencyHz) && (item.calibrationFrequencyHz ?? 0) > 0 &&
     Number.isFinite(item.measuredRmsDbfs) && (item.measuredRmsDbfs ?? 1) <= 0 &&
     Number.isFinite(item.rmsOffsetDb) &&
+    Math.abs((item.nominalLevelDbSPL! - item.measuredRmsDbfs!) - item.rmsOffsetDb!) < 0.01 &&
+    (!item.certificateDueAt || Number.isFinite(Date.parse(item.certificateDueAt))) &&
     typeof item.calibratorMake === "string" &&
     typeof item.calibratorModel === "string" &&
     typeof item.calibratorSerial === "string" &&
