@@ -26,8 +26,9 @@ class CmpPcmCaptureProcessor extends AudioWorkletProcessor {
       const source = channels[c];
       for (let i = 0; i < length; i++) mono[i] += source[i] / channels.length;
     }
+    const frameOffset = this.frames;
     this.frames += length;
-    this.port.postMessage({ type: "pcm", frames: length, data: mono }, [mono.buffer]);
+    this.port.postMessage({ type: "pcm", frameOffset, frames: length, data: mono }, [mono.buffer]);
     return true;
   }
 }
@@ -95,14 +96,16 @@ export async function capturePcm24(
     source = context.createMediaStreamSource(stream);
     node = new AudioWorkletNode(context, "cmp-pcm-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCountMode: "max" });
     const chunks: Float32Array[] = [];
-    let frameCount = 0, peakAbs = 0, clippedSamples = 0, nonFiniteSamples = 0;
+    let frameCount = 0, peakAbs = 0, clippedSamples = 0, nonFiniteSamples = 0, dropoutFrames = 0;
     let resolveCapture: (() => void) | undefined;
     const completed = new Promise<void>(resolve => { resolveCapture = resolve; });
     node.port.onmessage = event => {
-      const message = event.data as { type?: string; frames?: number; data?: Float32Array };
+      const message = event.data as { type?: string; frameOffset?: number; frames?: number; data?: Float32Array };
       if (message.type === "pcm" && message.data) {
         const data = message.data;
-        frameCount += data.length;
+        if (typeof message.frameOffset === "number" && message.frameOffset > frameCount) dropoutFrames += message.frameOffset - frameCount;
+        if (typeof message.frameOffset === "number" && message.frameOffset < frameCount) dropoutFrames++;
+        frameCount = Math.max(frameCount, (message.frameOffset ?? frameCount) + data.length);
         const copy = new Float32Array(data.length);
         for (let i = 0; i < data.length; i++) {
           const value = data[i];
@@ -143,13 +146,13 @@ export async function capturePcm24(
     const reasons: string[] = [];
     if (!nativeRateVerified) reasons.push("E008_SAMPLE_FORMAT_MISMATCH");
     if (clippedSamples > 0) reasons.push("E001_CLIPPING");
-    if (nonFiniteSamples > 0) reasons.push("E013_CAPTURE_DROPOUT_OR_OVERRUN");
-    const status = clippedSamples > 0 || nonFiniteSamples > 0 ? "REJECTED" : nativeRateVerified ? "VALID" : "WARNING";
+    if (nonFiniteSamples > 0 || dropoutFrames > 0) reasons.push("E013_CAPTURE_DROPOUT_OR_OVERRUN");
+    const status = clippedSamples > 0 || nonFiniteSamples > 0 || dropoutFrames > 0 ? "REJECTED" : nativeRateVerified ? "VALID" : "WARNING";
     return {
       samples,
       wavBytes: encodePcm24Wav(samples, actualRate),
       device,
-      quality: { clippedSamples, peakAbs, dropoutFrames: 0, nonFiniteSamples, status, reasonCodes: reasons },
+      quality: { clippedSamples, peakAbs, dropoutFrames, nonFiniteSamples, status, reasonCodes: reasons },
       durationSeconds: samples.length / actualRate,
     };
   } finally {
