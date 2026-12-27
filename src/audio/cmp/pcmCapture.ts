@@ -14,14 +14,21 @@ export type PcmFrameChunk = { frameOffset: number; data: Float32Array };
 /** Reassembles audio by absolute frame offset; missing frames remain zero-filled and are counted. */
 export function assemblePcmFrames(chunks: readonly PcmFrameChunk[], totalFrames: number): { samples: Float32Array; dropoutFrames: number; overlapFrames: number } {
   if (!Number.isSafeInteger(totalFrames) || totalFrames < 0) throw new Error("Tổng số frame PCM không hợp lệ.");
+  const ordered = chunks.map((chunk, index) => ({ chunk, index })).sort(
+    (a, b) => a.chunk.frameOffset - b.chunk.frameOffset || a.index - b.index,
+  );
+  for (const { chunk } of ordered) {
+    if (!Number.isSafeInteger(chunk.frameOffset) || chunk.frameOffset < 0 ||
+        !(chunk.data instanceof Float32Array) ||
+        !Number.isSafeInteger(chunk.frameOffset + chunk.data.length)) {
+      throw new Error("Chunk PCM có offset hoặc dữ liệu không hợp lệ.");
+    }
+  }
   const samples = new Float32Array(totalFrames);
   let cursor = 0;
   let dropoutFrames = 0;
   let overlapFrames = 0;
-  for (const chunk of chunks) {
-    if (!Number.isSafeInteger(chunk.frameOffset) || chunk.frameOffset < 0 || !(chunk.data instanceof Float32Array)) {
-      throw new Error("Chunk PCM có offset hoặc dữ liệu không hợp lệ.");
-    }
+  for (const { chunk } of ordered) {
     if (chunk.frameOffset > cursor) dropoutFrames += chunk.frameOffset - cursor;
     if (chunk.frameOffset < cursor) overlapFrames += Math.min(cursor - chunk.frameOffset, chunk.data.length);
     if (chunk.frameOffset < totalFrames) {
