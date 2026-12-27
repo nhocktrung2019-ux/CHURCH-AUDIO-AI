@@ -8,6 +8,39 @@ export type PcmCaptureResult = {
   durationSeconds: number;
 };
 
+
+export type PcmFrameChunk = { frameOffset: number; data: Float32Array };
+
+/** Reassembles audio by absolute frame offset; missing frames remain zero-filled and are counted. */
+export function assemblePcmFrames(chunks: readonly PcmFrameChunk[], totalFrames: number): { samples: Float32Array; dropoutFrames: number; overlapFrames: number } {
+  if (!Number.isSafeInteger(totalFrames) || totalFrames < 0) throw new Error("Tổng số frame PCM không hợp lệ.");
+  const ordered = chunks.map((chunk, index) => ({ chunk, index })).sort(
+    (a, b) => a.chunk.frameOffset - b.chunk.frameOffset || a.index - b.index,
+  );
+  for (const { chunk } of ordered) {
+    if (!Number.isSafeInteger(chunk.frameOffset) || chunk.frameOffset < 0 ||
+        !(chunk.data instanceof Float32Array) ||
+        !Number.isSafeInteger(chunk.frameOffset + chunk.data.length)) {
+      throw new Error("Chunk PCM có offset hoặc dữ liệu không hợp lệ.");
+    }
+  }
+  const samples = new Float32Array(totalFrames);
+  let cursor = 0;
+  let dropoutFrames = 0;
+  let overlapFrames = 0;
+  for (const { chunk } of ordered) {
+    if (chunk.frameOffset > cursor) dropoutFrames += chunk.frameOffset - cursor;
+    if (chunk.frameOffset < cursor) overlapFrames += Math.min(cursor - chunk.frameOffset, chunk.data.length);
+    if (chunk.frameOffset < totalFrames) {
+      const available = Math.min(chunk.data.length, totalFrames - chunk.frameOffset);
+      samples.set(chunk.data.subarray(0, available), chunk.frameOffset);
+    }
+    cursor = Math.max(cursor, chunk.frameOffset + chunk.data.length);
+  }
+  if (cursor < totalFrames) dropoutFrames += totalFrames - cursor;
+  return { samples, dropoutFrames, overlapFrames };
+}
+
 const WORKLET_SOURCE = `
 class CmpPcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -95,7 +128,7 @@ export async function capturePcm24(
     await context.audioWorklet.addModule(moduleUrl);
     source = context.createMediaStreamSource(stream);
     node = new AudioWorkletNode(context, "cmp-pcm-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCountMode: "max" });
-    const chunks: Float32Array[] = [];
+    const chunks: PcmFrameChunk[] = [];
     let frameCount = 0, peakAbs = 0, clippedSamples = 0, nonFiniteSamples = 0, dropoutFrames = 0;
     let resolveCapture: (() => void) | undefined;
     const completed = new Promise<void>(resolve => { resolveCapture = resolve; });
@@ -103,8 +136,6 @@ export async function capturePcm24(
       const message = event.data as { type?: string; frameOffset?: number; frames?: number; data?: Float32Array };
       if (message.type === "pcm" && message.data) {
         const data = message.data;
-        if (typeof message.frameOffset === "number" && message.frameOffset > frameCount) dropoutFrames += message.frameOffset - frameCount;
-        if (typeof message.frameOffset === "number" && message.frameOffset < frameCount) dropoutFrames++;
         frameCount = Math.max(frameCount, (message.frameOffset ?? frameCount) + data.length);
         const copy = new Float32Array(data.length);
         for (let i = 0; i < data.length; i++) {
@@ -115,16 +146,19 @@ export async function capturePcm24(
           if (abs >= 0.999999) clippedSamples++;
           copy[i] = value;
         }
-        chunks.push(copy);
-      } else if (message.type === "stopped") resolveCapture?.();
+        chunks.push({ frameOffset: message.frameOffset ?? Math.max(0, frameCount - data.length), data: copy });
+      } else if (message.type === "stopped") {
+        frameCount = Math.max(frameCount, message.frames ?? 0);
+        resolveCapture?.();
+      }
     };
     source.connect(node);
     await new Promise(resolve => window.setTimeout(resolve, durationSeconds * 1000));
     node.port.postMessage({ type: "stop" });
     await Promise.race([completed, new Promise(resolve => window.setTimeout(resolve, 500))]);
-    const samples = new Float32Array(frameCount);
-    let offset = 0;
-    for (const chunk of chunks) { samples.set(chunk, offset); offset += chunk.length; }
+    const assembled = assemblePcmFrames(chunks, frameCount);
+    dropoutFrames += assembled.dropoutFrames + assembled.overlapFrames;
+    const samples = assembled.samples;
     if (!samples.length) throw new Error("AudioWorklet không nhận được frame PCM.");
     const actualRate = context.sampleRate;
     const trackRate = settings?.sampleRate;
@@ -145,9 +179,11 @@ export async function capturePcm24(
     };
     const reasons: string[] = [];
     if (!nativeRateVerified) reasons.push("E008_SAMPLE_FORMAT_MISMATCH");
+    // Browser PCM is encoded as a 24-bit WAV container, but the source ADC precision is not exposed.
+    reasons.push("E014_SOURCE_ADC_PRECISION_UNVERIFIED");
     if (clippedSamples > 0) reasons.push("E001_CLIPPING");
     if (nonFiniteSamples > 0 || dropoutFrames > 0) reasons.push("E013_CAPTURE_DROPOUT_OR_OVERRUN");
-    const status = clippedSamples > 0 || nonFiniteSamples > 0 || dropoutFrames > 0 ? "REJECTED" : nativeRateVerified ? "VALID" : "WARNING";
+    const status = clippedSamples > 0 || nonFiniteSamples > 0 || dropoutFrames > 0 ? "REJECTED" : "WARNING";
     return {
       samples,
       wavBytes: encodePcm24Wav(samples, actualRate),

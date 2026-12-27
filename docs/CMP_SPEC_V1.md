@@ -82,7 +82,7 @@ For each zone Z1…Zn:
 - Verify input/output device IDs, channel count, route, gain and hardware settings.
 - Disable AGC, echo cancellation, noise suppression and OS audio enhancements where the platform permits; record any setting that cannot be disabled.
 - Detect sample-rate mismatch, frame gaps, buffer underrun/overrun and route changes.
-- Store PCM master as lossless PCM24 WAV or equivalent. If the platform cannot provide PCM24, mark the capture format as unsupported/degraded; never silently claim 24-bit.
+- Store PCM master as lossless PCM24 WAV or equivalent. If the platform cannot prove source ADC precision, mark the take WARNING/degraded even if the archival WAV container is 24-bit; never silently claim native 24-bit capture.
 
 ### Acoustic calibration
 - Record calibrator manufacturer/model/serial, nominal level, frequency, certificate/due date, microphone model/serial and calibration timestamp.
@@ -174,6 +174,7 @@ Initial reason codes:
 - `E011_REPEATABILITY_OUT_OF_RANGE`
 - `E012_CALIBRATION_PROFILE_INCOMPATIBLE`
 - `E013_CAPTURE_DROPOUT_OR_OVERRUN`
+- `E014_SOURCE_ADC_PRECISION_UNVERIFIED` — the browser API does not expose source ADC bit depth; a 24-bit WAV container alone is not proof of 24-bit hardware capture.
 
 Never delete rejected data. Store status, reason code, operator, timestamp, validator version and any retest link.
 
