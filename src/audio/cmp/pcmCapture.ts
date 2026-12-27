@@ -129,8 +129,6 @@ export async function capturePcm24(
       const message = event.data as { type?: string; frameOffset?: number; frames?: number; data?: Float32Array };
       if (message.type === "pcm" && message.data) {
         const data = message.data;
-        if (typeof message.frameOffset === "number" && message.frameOffset > frameCount) dropoutFrames += message.frameOffset - frameCount;
-        if (typeof message.frameOffset === "number" && message.frameOffset < frameCount) dropoutFrames++;
         frameCount = Math.max(frameCount, (message.frameOffset ?? frameCount) + data.length);
         const copy = new Float32Array(data.length);
         for (let i = 0; i < data.length; i++) {
@@ -149,7 +147,7 @@ export async function capturePcm24(
     node.port.postMessage({ type: "stop" });
     await Promise.race([completed, new Promise(resolve => window.setTimeout(resolve, 500))]);
     const assembled = assemblePcmFrames(chunks, frameCount);
-    dropoutFrames += assembled.dropoutFrames;
+    dropoutFrames += assembled.dropoutFrames + assembled.overlapFrames;
     const samples = assembled.samples;
     if (!samples.length) throw new Error("AudioWorklet không nhận được frame PCM.");
     const actualRate = context.sampleRate;
@@ -175,7 +173,7 @@ export async function capturePcm24(
     reasons.push("E014_SOURCE_ADC_PRECISION_UNVERIFIED");
     if (clippedSamples > 0) reasons.push("E001_CLIPPING");
     if (nonFiniteSamples > 0 || dropoutFrames > 0) reasons.push("E013_CAPTURE_DROPOUT_OR_OVERRUN");
-    const status = clippedSamples > 0 || nonFiniteSamples > 0 || dropoutFrames > 0 ? "REJECTED" : nativeRateVerified ? "VALID" : "WARNING";
+    const status = clippedSamples > 0 || nonFiniteSamples > 0 || dropoutFrames > 0 ? "REJECTED" : "WARNING";
     return {
       samples,
       wavBytes: encodePcm24Wav(samples, actualRate),
