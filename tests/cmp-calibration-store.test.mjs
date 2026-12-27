@@ -63,3 +63,13 @@ test("calibration selection excludes expired certificates and drifted records", 
   const drifted = { ...makeRecord({ calibrationId: "drift" }), status: "DRIFT" };
   assert.equal(findCompatibleCalibration([expired, drifted], "mic-01", "usb-input-01"), null);
 });
+
+test("calibration store rejects tampered SPL offset and malformed certificate date", () => {
+  const record = makeRecord();
+  const tampered = { ...record, rmsOffsetDb: record.rmsOffsetDb + 12 };
+  const malformedExpiry = { ...record, calibrationId: "bad-expiry", certificateDueAt: "not-a-date" };
+  const storage = memoryStorage(JSON.stringify([tampered, malformedExpiry]));
+  const loaded = loadCmpCalibrationRecords(storage);
+  assert.equal(loaded.records.length, 0);
+  assert.equal(loaded.rejectedCount, 2);
+});
