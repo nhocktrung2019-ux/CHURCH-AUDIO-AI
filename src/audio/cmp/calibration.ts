@@ -11,12 +11,7 @@ export function createCalibrationRecord(input: Omit<CmpCalibrationRecord, "schem
   }
   if (input.calibrationFrequencyHz <= 0 || input.nominalLevelDbSPL <= 0) throw new Error("Mức và tần số hiệu chuẩn không hợp lệ.");
   const status = input.certificateDueAt && Date.parse(input.certificateDueAt) < Date.now() ? "EXPIRED" : "VALID";
-  return {
-    ...input,
-    schemaVersion: 1,
-    rmsOffsetDb: input.nominalLevelDbSPL - input.measuredRmsDbfs,
-    status,
-  };
+  return { ...input, schemaVersion: 1, rmsOffsetDb: input.nominalLevelDbSPL - input.measuredRmsDbfs, status };
 }
 
 export function assessCalibrationCheck(
@@ -36,20 +31,21 @@ export function assessCalibrationCheck(
   };
 }
 
-/** SPL conversion is intentionally RMS-only; peak values require a separately measured peak calibration. */
+/** SPL conversion is RMS-only and requires an explicit, valid end-to-end calibration. */
 export function convertRmsDbfsToSpl(
   dbfsRms: number,
   record: CmpCalibrationRecord | null,
   weighting: CmpWeighting,
   integrationSeconds: number,
 ): CmpLevelResult {
-  const valid = record?.status === "VALID" && Number.isFinite(record.rmsOffsetDb);
+  const validRecord = record?.status === "VALID" && Number.isFinite(record.rmsOffsetDb) ? record : null;
+  const canConvert = Boolean(validRecord) && Number.isFinite(dbfsRms) && weighting === "Z";
   return {
     dbfsPeak: null,
     dbfsRms,
-    splRmsDb: valid && Number.isFinite(dbfsRms) ? dbfsRms + record.rmsOffsetDb : null,
+    splRmsDb: canConvert ? dbfsRms + validRecord!.rmsOffsetDb : null,
     weighting,
     integrationSeconds,
-    calibrationId: valid ? record.calibrationId : null,
+    calibrationId: canConvert ? validRecord!.calibrationId : null,
   };
 }
