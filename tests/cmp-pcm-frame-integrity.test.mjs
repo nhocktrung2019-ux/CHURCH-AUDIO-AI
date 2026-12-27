@@ -32,3 +32,14 @@ test("rejects invalid frame counts and offsets", () => {
   assert.throws(() => assemblePcmFrames([], -1));
   assert.throws(() => assemblePcmFrames([{ frameOffset: -1, data: new Float32Array([1]) }], 1));
 });
+
+
+test("handles out-of-order worklet chunks without inventing a dropout", () => {
+  const result = assemblePcmFrames([
+    { frameOffset: 4, data: new Float32Array([5, 6]) },
+    { frameOffset: 0, data: new Float32Array([1, 2, 3, 4]) },
+  ], 6);
+  assert.deepEqual([...result.samples], [1, 2, 3, 4, 5, 6]);
+  assert.equal(result.dropoutFrames, 0);
+  assert.equal(result.overlapFrames, 0);
+});
